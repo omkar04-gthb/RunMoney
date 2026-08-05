@@ -60,26 +60,43 @@ export const ReceiptScannerModal: React.FC = () => {
     setIsScanning(false);
   };
 
-  const handleSave = () => {
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  const handleSave = async () => {
+    if (isSaving) return;
+
     const numericAmount = parseFloat(amount);
     if (isNaN(numericAmount) || numericAmount <= 0) {
       showToast('Please enter a valid receipt amount', 'error');
       return;
     }
 
-    addExpense({
-      amount: numericAmount,
-      type: 'expense',
-      category,
-      description: description || 'Receipt Expense',
-      date: date || new Date().toISOString().split('T')[0],
-      time: new Date().toTimeString().slice(0, 5),
-      paymentMethod,
-      source: 'receipt',
-      receiptImage: imagePreview || undefined,
-    });
+    setIsSaving(true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 400));
 
-    handleClose();
+      addExpense({
+        amount: numericAmount,
+        type: 'expense',
+        category,
+        description: description || 'Receipt Expense',
+        date: date || new Date().toISOString().split('T')[0],
+        time: new Date().toTimeString().slice(0, 5),
+        paymentMethod,
+        source: 'receipt',
+        receiptImage: imagePreview || undefined,
+      });
+
+      setIsSuccess(true);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      handleClose();
+    } catch (err) {
+      showToast('Failed to save receipt expense', 'error');
+    } finally {
+      setIsSaving(false);
+      setIsSuccess(false);
+    }
   };
 
   const handleClose = () => {
@@ -259,11 +276,12 @@ export const ReceiptScannerModal: React.FC = () => {
           </Button>
           <Button
             variant="primary"
+            isLoading={isSaving}
+            disabled={isSaving || !parsedData || !amount}
             leftIcon={<Check size={16} />}
-            disabled={!parsedData || !amount}
             onClick={handleSave}
           >
-            Confirm & Save
+            {isSaving ? 'Saving...' : isSuccess ? 'Saved!' : 'Confirm & Save'}
           </Button>
         </div>
       </div>

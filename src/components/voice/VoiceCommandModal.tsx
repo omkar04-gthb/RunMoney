@@ -142,26 +142,42 @@ export const VoiceCommandModal: React.FC = () => {
     setDate(result.date);
   };
 
-  const handleSave = () => {
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  const handleSave = async () => {
+    if (isSaving) return;
+
     const numericAmount = parseFloat(amount);
     if (isNaN(numericAmount) || numericAmount <= 0) {
       showToast('Please enter a valid expense amount', 'error');
       return;
     }
 
-    addExpense({
-      amount: numericAmount,
-      type: parseResult?.type || 'expense',
-      category: category,
-      description: description || 'Voice Expense',
-      date: date || new Date().toISOString().split('T')[0],
-      time: new Date().toTimeString().slice(0, 5),
-      paymentMethod,
-      source: 'voice',
-    });
+    setIsSaving(true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 400));
 
-    showToast(`Voice expense of ${settings.currency}${numericAmount} saved!`, 'success');
-    handleClose();
+      addExpense({
+        amount: numericAmount,
+        type: parseResult?.type || 'expense',
+        category: category,
+        description: description || 'Voice Expense',
+        date: date || new Date().toISOString().split('T')[0],
+        time: new Date().toTimeString().slice(0, 5),
+        paymentMethod,
+        source: 'voice',
+      });
+
+      setIsSuccess(true);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      handleClose();
+    } catch (err) {
+      showToast('Failed to save voice expense', 'error');
+    } finally {
+      setIsSaving(false);
+      setIsSuccess(false);
+    }
   };
 
   const handleClose = () => {
@@ -480,11 +496,12 @@ export const VoiceCommandModal: React.FC = () => {
           </Button>
           <Button
             variant="primary"
+            isLoading={isSaving}
+            disabled={isSaving || !parseResult || !amount}
             leftIcon={<Check size={16} />}
-            disabled={!parseResult || !amount}
             onClick={handleSave}
           >
-            Confirm & Save
+            {isSaving ? 'Saving...' : isSuccess ? 'Saved!' : 'Confirm & Save'}
           </Button>
         </div>
       </div>

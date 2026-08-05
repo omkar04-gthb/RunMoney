@@ -26,8 +26,12 @@ export const AddExpense: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash' | 'bank'>('upi');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
 
     const numericAmount = parseFloat(amount);
     if (isNaN(numericAmount) || numericAmount <= 0) {
@@ -35,21 +39,33 @@ export const AddExpense: React.FC = () => {
       return;
     }
 
-    addExpense({
-      amount: numericAmount,
-      type,
-      category: type === 'income' ? 'Salary & Income' : category,
-      description: description.trim() || (type === 'income' ? 'Income Credit' : category),
-      date,
-      time: new Date().toTimeString().slice(0, 5),
-      paymentMethod,
-      source: 'manual',
-    });
+    setIsSaving(true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 400));
 
-    // Reset & navigate back to history or home
-    setAmount('');
-    setDescription('');
-    setActiveTab('home');
+      addExpense({
+        amount: numericAmount,
+        type,
+        category: type === 'income' ? 'Salary & Income' : category,
+        description: description.trim() || (type === 'income' ? 'Income Credit' : category),
+        date,
+        time: new Date().toTimeString().slice(0, 5),
+        paymentMethod,
+        source: 'manual',
+      });
+
+      setIsSuccess(true);
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      setAmount('');
+      setDescription('');
+      setActiveTab('home');
+    } catch (err) {
+      showToast('Failed to save transaction', 'error');
+    } finally {
+      setIsSaving(false);
+      setIsSuccess(false);
+    }
   };
 
   const categories = [
@@ -234,8 +250,14 @@ export const AddExpense: React.FC = () => {
               <Button type="button" variant="outline" onClick={() => setActiveTab('home')}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" leftIcon={<Check size={16} />}>
-                Save Transaction
+              <Button
+                type="submit"
+                variant="primary"
+                isLoading={isSaving}
+                disabled={isSaving}
+                leftIcon={<Check size={16} />}
+              >
+                {isSaving ? 'Saving Transaction...' : isSuccess ? 'Saved!' : 'Save Transaction'}
               </Button>
             </div>
           </form>

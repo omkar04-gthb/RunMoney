@@ -56,6 +56,7 @@ const SEED_DEMO_EXPENSES: Expense[] = [
     time: '14:20',
     paymentMethod: 'card',
     source: 'receipt',
+    receiptImage: 'https://images.unsplash.com/photo-1554415707-6e8cfc93fe23?w=500&q=80',
     isDemo: true,
     createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
   },

@@ -43,22 +43,32 @@ export const HistoryPage: React.FC = () => {
     setEditDate(expense.date);
   };
 
-  const handleSaveEdit = () => {
-    if (!editingExpense) return;
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  const handleSaveEdit = async () => {
+    if (!editingExpense || isSavingEdit) return;
     const numVal = parseFloat(editAmount);
     if (isNaN(numVal) || numVal <= 0) {
       showToast('Please enter a valid amount', 'error');
       return;
     }
 
-    updateExpense(editingExpense.id, {
-      amount: numVal,
-      category: editCategory,
-      description: editDescription,
-      paymentMethod: editPaymentMethod,
-      date: editDate,
-    });
-    setEditingExpense(null);
+    setIsSavingEdit(true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      updateExpense(editingExpense.id, {
+        amount: numVal,
+        category: editCategory,
+        description: editDescription,
+        paymentMethod: editPaymentMethod,
+        date: editDate,
+      });
+      setEditingExpense(null);
+    } catch (err) {
+      showToast('Failed to update record', 'error');
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const handleExportCSV = () => {
@@ -66,9 +76,17 @@ export const HistoryPage: React.FC = () => {
     showToast(`Exported ${filteredExpenses.length} transactions to CSV`, 'success');
   };
 
-  const handleExportJSON = () => {
-    ExportService.exportToJSON(filteredExpenses);
-    showToast(`Exported ${filteredExpenses.length} transactions to JSON`, 'success');
+  const handleExportPDF = () => {
+    let dateRangeLabel: string | undefined = undefined;
+    if (filters.startDate && filters.endDate) {
+      dateRangeLabel = `${filters.startDate} to ${filters.endDate}`;
+    } else if (filters.startDate) {
+      dateRangeLabel = `From ${filters.startDate}`;
+    } else if (filters.endDate) {
+      dateRangeLabel = `Until ${filters.endDate}`;
+    }
+    ExportService.exportToPDF(filteredExpenses, settings.currency, { dateRangeLabel });
+    showToast(`Generated A4 PDF report for ${filteredExpenses.length} transactions`, 'success');
   };
 
   const categories = [
@@ -113,10 +131,10 @@ export const HistoryPage: React.FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<Download size={14} />}
-              onClick={handleExportJSON}
+              onClick={handleExportPDF}
               disabled={filteredExpenses.length === 0}
             >
-              JSON
+              PDF
             </Button>
           </div>
         </div>
@@ -281,8 +299,14 @@ export const HistoryPage: React.FC = () => {
             <Button variant="outline" onClick={() => setEditingExpense(null)}>
               Cancel
             </Button>
-            <Button variant="primary" leftIcon={<Check size={16} />} onClick={handleSaveEdit}>
-              Update Record
+            <Button
+              variant="primary"
+              isLoading={isSavingEdit}
+              disabled={isSavingEdit}
+              leftIcon={<Check size={16} />}
+              onClick={handleSaveEdit}
+            >
+              {isSavingEdit ? 'Updating...' : 'Update Record'}
             </Button>
           </div>
         </div>
