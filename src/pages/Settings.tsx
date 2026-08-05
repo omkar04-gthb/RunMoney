@@ -208,17 +208,9 @@ export const SettingsPage: React.FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<Download size={14} />}
-              onClick={() => ExportService.exportToCSV(expenses, settings.currency)}
-            >
-              Export CSV Backup
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Download size={14} />}
               onClick={() => ExportService.exportToPDF(expenses, settings.currency)}
             >
-              Export PDF Report
+              Export PDF Statement
             </Button>
             <Button
               variant="secondary"

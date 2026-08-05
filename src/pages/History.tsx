@@ -71,12 +71,7 @@ export const HistoryPage: React.FC = () => {
     }
   };
 
-  const handleExportCSV = () => {
-    ExportService.exportToCSV(filteredExpenses, settings.currency);
-    showToast(`Exported ${filteredExpenses.length} transactions to CSV`, 'success');
-  };
-
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     let dateRangeLabel: string | undefined = undefined;
     if (filters.startDate && filters.endDate) {
       dateRangeLabel = `${filters.startDate} to ${filters.endDate}`;
@@ -85,7 +80,7 @@ export const HistoryPage: React.FC = () => {
     } else if (filters.endDate) {
       dateRangeLabel = `Until ${filters.endDate}`;
     }
-    ExportService.exportToPDF(filteredExpenses, settings.currency, { dateRangeLabel });
+    await ExportService.exportToPDF(filteredExpenses, settings.currency, { dateRangeLabel });
     showToast(`Generated A4 PDF report for ${filteredExpenses.length} transactions`, 'success');
   };
 
@@ -122,19 +117,10 @@ export const HistoryPage: React.FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<Download size={14} />}
-              onClick={handleExportCSV}
-              disabled={filteredExpenses.length === 0}
-            >
-              CSV
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Download size={14} />}
               onClick={handleExportPDF}
               disabled={filteredExpenses.length === 0}
             >
-              PDF
+              Export PDF Report
             </Button>
           </div>
         </div>

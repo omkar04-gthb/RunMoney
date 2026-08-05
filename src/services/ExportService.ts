@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Expense } from '../types/expense';
+import { registerPdfFonts } from '../utils/pdfFont';
 
 export interface PDFExportOptions {
   currency?: string;
@@ -10,61 +11,31 @@ export interface PDFExportOptions {
 
 export class ExportService {
   /**
-   * Export expense records to CSV format
-   */
-  public static exportToCSV(expenses: Expense[], currency = '₹'): void {
-    if (!expenses.length) return;
-
-    const headers = [
-      'ID',
-      'Date',
-      'Time',
-      'Type',
-      'Category',
-      'Description',
-      'Amount',
-      'Currency',
-      'Payment Method',
-      'Source',
-      'Is Demo'
-    ];
-
-    const rows = expenses.map(item => [
-      item.id,
-      item.date,
-      item.time || '00:00',
-      item.type,
-      `"${(item.category || '').replace(/"/g, '""')}"`,
-      `"${(item.description || '').replace(/"/g, '""')}"`,
-      item.amount,
-      currency,
-      item.paymentMethod,
-      item.source,
-      item.isDemo ? 'Yes' : 'No'
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `RunMoney_Export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  /**
-   * Format currency value
+   * Format currency value cleanly with sign and proper formatting.
+   * Ensures no broken spacing between symbol and digits.
    */
   private static formatCurrency(amount: number, currency = '₹'): string {
-    return `${currency}${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const formattedNum = Math.abs(amount).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+    return `${currency}${formattedNum}`;
+  }
+
+  private static formatSignedAmount(amount: number, type: 'income' | 'expense', currency = '₹'): string {
+    const formattedNum = Math.abs(amount).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+    if (type === 'income') {
+      return `+${currency}${formattedNum}`;
+    } else {
+      return `-${currency}${formattedNum}`;
+    }
   }
 
   /**
-   * Format a date string (YYYY-MM-DD) to a human-readable format
+   * Format a date string (YYYY-MM-DD) to readable format (e.g. 05 Aug 2026)
    */
   private static formatDate(dateStr: string): string {
     if (!dateStr) return '—';
@@ -72,18 +43,33 @@ export class ExportService {
     if (parts.length !== 3) return dateStr;
     const [year, month, day] = parts;
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return `${day} ${months[parseInt(month, 10) - 1]} ${year}`;
+    const monthIdx = parseInt(month, 10) - 1;
+    if (monthIdx < 0 || monthIdx > 11) return dateStr;
+    return `${day} ${months[monthIdx]} ${year}`;
   }
 
   /**
-   * Generate and download a professional A4 PDF expense report directly
+   * Format payment method labels cleanly
    */
-  public static exportToPDF(
+  private static formatPaymentMethod(method: string): string {
+    switch (method) {
+      case 'upi': return 'UPI';
+      case 'card': return 'Card';
+      case 'cash': return 'Cash';
+      case 'bank': return 'Bank Transfer';
+      default: return method ? method.toUpperCase() : 'Other';
+    }
+  }
+
+  /**
+   * Generate and download a professional A4 PDF financial expense report
+   */
+  public static async exportToPDF(
     expenses: Expense[],
     currency = '₹',
     options: PDFExportOptions = {}
-  ): void {
-    if (!expenses.length) return;
+  ): Promise<void> {
+    if (!expenses || expenses.length === 0) return;
 
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -91,18 +77,25 @@ export class ExportService {
       format: 'a4',
     });
 
-    // Title & Header Branding
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(20);
-    doc.setTextColor(17, 24, 39);
-    doc.text('RunMoney Expense Report', 14, 20);
+    // Register custom TTF fonts for clean Indian Rupee symbol (₹) and crisp numbers
+    const fontName = await registerPdfFonts(doc);
 
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(107, 114, 128);
-    doc.text('Personal Finance Tracker • Professional Expense Ledger', 14, 25);
+    // 1. Top Decorative Brand Strip (Slate 900)
+    doc.setFillColor(15, 23, 42);
+    doc.rect(14, 10, 182, 3, 'F');
 
-    // Meta Information (Right Aligned)
+    // 2. Main Title & Header Branding
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    doc.text(options.reportTitle || 'RunMoney Expense Report', 14, 21);
+
+    doc.setFont(fontName, 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('OFFICIAL FINANCIAL STATEMENT & EXPENSE LEDGER', 14, 26);
+
+    // Meta Information (Right-aligned card box)
     const generatedOn = new Date().toLocaleDateString('en-IN', {
       day: '2-digit',
       month: 'short',
@@ -117,57 +110,72 @@ export class ExportService {
       : 'All Time';
     const dateRange = options.dateRangeLabel || computedRange;
 
-    doc.setFontSize(9);
-    doc.setTextColor(55, 65, 81);
-    doc.text(`Generated: ${generatedOn}`, 196, 18, { align: 'right' });
-    doc.text(`Date Range: ${dateRange}`, 196, 23, { align: 'right' });
-    doc.text(`Total Records: ${expenses.length}`, 196, 28, { align: 'right' });
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Generated: ${generatedOn}`, 196, 19, { align: 'right' });
+    doc.text(`Period: ${dateRange}`, 196, 23.5, { align: 'right' });
+    doc.text(`Total Transactions: ${expenses.length}`, 196, 28, { align: 'right' });
 
-    // Top Divider Line
-    doc.setDrawColor(229, 231, 235);
-    doc.setLineWidth(0.5);
-    doc.line(14, 32, 196, 32);
+    // Divider Line
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(14, 31, 196, 31);
 
-    // Compute Expense & Income Totals
+    // Compute Income & Expense Totals
     const expenseItems = expenses.filter(e => e.type === 'expense');
     const incomeItems = expenses.filter(e => e.type === 'income');
     const totalExpense = expenseItems.reduce((sum, e) => sum + e.amount, 0);
     const totalIncome = incomeItems.reduce((sum, e) => sum + e.amount, 0);
     const netBalance = totalIncome - totalExpense;
 
-    // Executive Summary Cards
-    doc.setFillColor(249, 250, 251);
-    doc.roundedRect(14, 36, 56, 22, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
-    doc.text('TOTAL INCOME', 18, 42);
-    doc.setFontSize(12);
-    doc.setTextColor(22, 163, 74);
-    doc.text(ExportService.formatCurrency(totalIncome, currency), 18, 51);
+    // 3. Executive Financial Summary Cards
+    // Card 1: Income
+    doc.setFillColor(240, 253, 244);
+    doc.setDrawColor(220, 252, 231);
+    doc.roundedRect(14, 35, 57, 21, 2, 2, 'FD');
+    
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(22, 101, 52);
+    doc.text('TOTAL INCOME', 18, 41);
 
-    doc.setFillColor(249, 250, 251);
-    doc.roundedRect(77, 36, 56, 22, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
-    doc.text('TOTAL EXPENSES', 81, 42);
-    doc.setFontSize(12);
-    doc.setTextColor(220, 38, 38);
-    doc.text(ExportService.formatCurrency(totalExpense, currency), 81, 51);
+    doc.setFontSize(10.5);
+    doc.setTextColor(21, 128, 61);
+    doc.text(`+${ExportService.formatCurrency(totalIncome, currency)}`, 18, 50.5);
 
-    doc.setFillColor(249, 250, 251);
-    doc.roundedRect(140, 36, 56, 22, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
-    doc.text('NET BALANCE', 144, 42);
-    doc.setFontSize(12);
-    doc.setTextColor(netBalance >= 0 ? 22 : 220, netBalance >= 0 ? 163 : 38, netBalance >= 0 ? 74 : 38);
-    doc.text((netBalance >= 0 ? '+' : '') + ExportService.formatCurrency(netBalance, currency), 144, 51);
+    // Card 2: Expenses
+    doc.setFillColor(254, 242, 242);
+    doc.setDrawColor(254, 226, 226);
+    doc.roundedRect(76.5, 35, 57, 21, 2, 2, 'FD');
 
-    // Section 1: Category-Wise Summary
-    let startY = 65;
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(153, 27, 27);
+    doc.text('TOTAL EXPENSES', 80.5, 41);
+
+    doc.setFontSize(10.5);
+    doc.setTextColor(185, 28, 28);
+    doc.text(`-${ExportService.formatCurrency(totalExpense, currency)}`, 80.5, 50.5);
+
+    // Card 3: Net Balance
+    const isNetPositive = netBalance >= 0;
+    doc.setFillColor(isNetPositive ? 239 : 254, isNetPositive ? 246 : 242, isNetPositive ? 255 : 242);
+    doc.setDrawColor(isNetPositive ? 219 : 254, isNetPositive ? 234 : 226, isNetPositive ? 254 : 226);
+    doc.roundedRect(139, 35, 57, 21, 2, 2, 'FD');
+
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(isNetPositive ? 30 : 153, isNetPositive ? 64 : 27, isNetPositive ? 175 : 27);
+    doc.text('NET BALANCE', 143, 41);
+
+    doc.setFontSize(10.5);
+    doc.setTextColor(isNetPositive ? 29 : 185, isNetPositive ? 78 : 28, isNetPositive ? 216 : 28);
+    const signedNet = (isNetPositive ? '+' : '-') + ExportService.formatCurrency(Math.abs(netBalance), currency);
+    doc.text(signedNet, 143, 50.5);
+
+    let startY = 62;
+
+    // 4. Section 1: Category-Wise Summary
     const categoryMap: Record<string, { amount: number; count: number }> = {};
     expenseItems.forEach(e => {
       const cat = e.category || 'Uncategorized';
@@ -181,53 +189,61 @@ export class ExportService {
       .map(([cat, data]) => [
         cat,
         data.count.toString(),
-        totalExpense > 0 ? `${((data.amount / totalExpense) * 100).toFixed(1)}%` : '0%',
-        ExportService.formatCurrency(data.amount, currency)
+        totalExpense > 0 ? `${((data.amount / totalExpense) * 100).toFixed(1)}%` : '0.0%',
+        `-${ExportService.formatCurrency(data.amount, currency)}`
       ]);
 
     if (categorySummaryRows.length > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(17, 24, 39);
+      doc.setFont(fontName, 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(15, 23, 42);
       doc.text('Category-Wise Expense Summary', 14, startY);
 
       autoTable(doc, {
         startY: startY + 3,
         head: [['Category', 'Count', '% Share', 'Amount']],
         body: categorySummaryRows,
-        foot: [['Total Expenses', expenseItems.length.toString(), '100%', ExportService.formatCurrency(totalExpense, currency)]],
+        foot: [['Total Expenses', expenseItems.length.toString(), '100%', `-${ExportService.formatCurrency(totalExpense, currency)}`]],
         theme: 'striped',
-        headStyles: { fillColor: [31, 41, 55], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9 },
-        footStyles: { fillColor: [243, 244, 246], textColor: [17, 24, 39], fontStyle: 'bold', fontSize: 9 },
+        headStyles: {
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          font: fontName,
+          cellPadding: 2.2
+        },
+        footStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 23, 42],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          font: fontName,
+          cellPadding: 2.2
+        },
+        bodyStyles: {
+          font: fontName,
+          fontSize: 8,
+          textColor: [30, 41, 59],
+          cellPadding: 2
+        },
         columnStyles: {
           0: { cellWidth: 70 },
-          1: { halign: 'center', cellWidth: 30 },
-          2: { halign: 'right', cellWidth: 36 },
-          3: { halign: 'right', cellWidth: 46 }
+          1: { halign: 'center', cellWidth: 26 },
+          2: { halign: 'right', cellWidth: 34 },
+          3: { halign: 'right', cellWidth: 52, fontStyle: 'bold' }
         },
-        styles: { fontSize: 8.5, cellPadding: 2.5 },
         margin: { left: 14, right: 14 }
       });
 
-      startY = (doc as any).lastAutoTable.finalY + 10;
+      startY = (doc as any).lastAutoTable.finalY + 9;
     }
 
-    // Section 2: Detailed Expense Table
-    // Columns: Date, Description, Category, Payment Method, Amount
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(17, 24, 39);
+    // 5. Section 2: Detailed Transaction Ledger
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
     doc.text('Detailed Transaction Ledger', 14, startY);
-
-    const formatPayment = (method: string) => {
-      switch (method) {
-        case 'upi': return 'UPI';
-        case 'card': return 'Card';
-        case 'cash': return 'Cash';
-        case 'bank': return 'Bank';
-        default: return 'Other';
-      }
-    };
 
     const sortedExpenses = [...expenses].sort(
       (a, b) => new Date(b.date + 'T' + (b.time || '00:00')).getTime()
@@ -237,51 +253,87 @@ export class ExportService {
     const detailedRows = sortedExpenses.map(e => [
       ExportService.formatDate(e.date),
       e.description || e.category,
-      e.category,
-      formatPayment(e.paymentMethod),
-      (e.type === 'income' ? '+' : '-') + ExportService.formatCurrency(e.amount, currency)
+      e.category || 'Uncategorized',
+      ExportService.formatPaymentMethod(e.paymentMethod),
+      ExportService.formatSignedAmount(e.amount, e.type, currency)
     ]);
 
     autoTable(doc, {
       startY: startY + 3,
-      head: [['Date', 'Description', 'Category', 'Payment Method', 'Amount']],
+      head: [['Date', 'Description / Merchant', 'Category', 'Payment', 'Amount']],
       body: detailedRows,
       theme: 'grid',
-      headStyles: { fillColor: [17, 24, 39], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9 },
-      columnStyles: {
-        0: { cellWidth: 30 },
-        1: { cellWidth: 62 },
-        2: { cellWidth: 40 },
-        3: { cellWidth: 25, halign: 'center' },
-        4: { cellWidth: 25, halign: 'right' }
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8.5,
+        font: fontName,
+        cellPadding: 2.5
       },
-      styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak' },
+      bodyStyles: {
+        font: fontName,
+        fontSize: 8,
+        textColor: [30, 41, 59],
+        cellPadding: 2.2,
+        overflow: 'linebreak'
+      },
+      columnStyles: {
+        0: { cellWidth: 26 },
+        1: { cellWidth: 64 },
+        2: { cellWidth: 38 },
+        3: { cellWidth: 22, halign: 'center' },
+        4: { cellWidth: 32, halign: 'right', fontStyle: 'bold' }
+      },
       didParseCell: function(data) {
         if (data.section === 'body' && data.column.index === 4) {
-          const val = data.cell.raw as string;
-          if (val.startsWith('+')) {
+          const rawVal = data.cell.raw as string;
+          if (rawVal.startsWith('+')) {
             data.cell.styles.textColor = [22, 163, 74];
-            data.cell.styles.fontStyle = 'bold';
           } else {
             data.cell.styles.textColor = [220, 38, 38];
-            data.cell.styles.fontStyle = 'bold';
           }
         }
       },
-      margin: { left: 14, right: 14 }
+      margin: { top: 22, left: 14, right: 14, bottom: 18 },
+      didDrawPage: function(data) {
+        // For page 2 and beyond, draw running header banner
+        if (data.pageNumber > 1) {
+          doc.setFillColor(15, 23, 42);
+          doc.rect(14, 10, 182, 2.5, 'F');
+          
+          doc.setFont(fontName, 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(15, 23, 42);
+          doc.text('RunMoney Financial Statement • Detailed Ledger (Contd.)', 14, 17);
+
+          doc.setDrawColor(226, 232, 240);
+          doc.setLineWidth(0.4);
+          doc.line(14, 19, 196, 19);
+        }
+      }
     });
 
-    // Page Numbering Footer
-    const pageCount = (doc as any).internal.getNumberOfPages();
-    for (let i = 1; i <= pageCount; i++) {
+    // 6. Running Page Footers across all pages
+    const totalPages = (doc as any).internal.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
-      doc.setFontSize(8);
-      doc.setTextColor(156, 163, 175);
-      doc.text(`RunMoney Personal Finance Tracker • Page ${i} of ${pageCount}`, 105, 287, { align: 'center' });
+      
+      // Bottom divider line
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.4);
+      doc.line(14, 284, 196, 284);
+
+      doc.setFont(fontName, 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text('RunMoney Personal Finance Tracker • Confidential Statement', 14, 288.5);
+      doc.text(`Page ${i} of ${totalPages}`, 196, 288.5, { align: 'right' });
     }
 
-    // Trigger direct PDF file download
-    const filename = `RunMoney_Expense_Report_${new Date().toISOString().split('T')[0]}.pdf`;
+    // Download PDF file
+    const safeDate = new Date().toISOString().split('T')[0];
+    const filename = `RunMoney_Expense_Report_${safeDate}.pdf`;
     doc.save(filename);
   }
 }
